@@ -293,6 +293,7 @@
     /* Partidas agrupadas por sección */
     K.section('Partidas · ' + sisName, 30);
     var groups = [], idx = {};
+    var hasFoto = (b.partidas || []).some(function (p) { return p.foto && p.foto.src; }), NC = hasFoto ? 7 : 6;
     (b.partidas || []).forEach(function (p) {
       var k = (p.seccion || 'GENERAL').trim().toUpperCase();
       if (!(k in idx)) { idx[k] = groups.length; groups.push({ name: k, items: [] }); }
@@ -300,25 +301,31 @@
     });
     var body = [];
     groups.forEach(function (g) {
-      body.push([{ content: g.name, colSpan: 6, _kind: 'group' }]);
+      body.push([{ content: g.name, colSpan: NC, _kind: 'group' }]);
       var st = 0;
       g.items.forEach(function (p) {
         var imp = Math.round((+p.cantidad || 0) * (+p.precio || 0) * 100) / 100; st += imp;
-        body.push([p.codigo || '', p.concepto || '', p.unidad || '', money(p.cantidad), money(p.precio), money(imp)]);
+        var row = [p.codigo || '', p.concepto || '', p.unidad || '', money(p.cantidad), money(p.precio), money(imp)];
+        if (hasFoto) row.push({ content: '', _foto: p.foto && p.foto.src ? p.foto : null });
+        body.push(row);
       });
-      body.push([{ content: 'Total ' + g.name.toLowerCase().replace(/^\w/, function (c) { return c.toUpperCase(); }), colSpan: 5, _kind: 'gtotal' }, { content: money(st), _kind: 'gtotal' }]);
+      var gt = [{ content: 'Total ' + g.name.toLowerCase().replace(/^\w/, function (c) { return c.toUpperCase(); }), colSpan: 5, _kind: 'gtotal' }, { content: money(st), _kind: 'gtotal' }];
+      if (hasFoto) gt.push({ content: '', _kind: 'gtotal' });
+      body.push(gt);
     });
-    if (!body.length) body.push([{ content: 'Sin partidas', colSpan: 6 }]);
+    if (!body.length) body.push([{ content: 'Sin partidas', colSpan: NC }]);
+    var head = ['CÓDIGO', 'CONCEPTO', 'UNIDAD', 'CANT.', 'P. UNITARIO', 'IMPORTE']; if (hasFoto) head.push('REFERENCIA');
     var fR = K.FAM.r, fS = K.FAM.s, fB = K.FAM.b;
     K.table({
       startY: K.y, theme: 'plain', margin: { left: L, right: K.W - R, top: K.TOP_NEXT + 2, bottom: K.H - K.BOTTOM },
-      head: [['CÓDIGO', 'CONCEPTO', 'UNIDAD', 'CANT.', 'P. UNITARIO', 'IMPORTE']], body: body,
+      head: [head], body: body,
       styles: { font: fR[0], fontStyle: fR[1], fontSize: 8.4, textColor: C.body, cellPadding: { top: 3, bottom: 3, left: 2, right: 2 }, valign: 'top', lineWidth: 0 },
       headStyles: { font: fS[0], fontStyle: fS[1], fontSize: 6.4, textColor: C.muted, cellPadding: { top: 1, bottom: 2.6, left: 2, right: 2 } },
-      columnStyles: { 0: { cellWidth: 24, font: fS[0], fontStyle: fS[1], textColor: C.ink }, 2: { cellWidth: 16 }, 3: { cellWidth: 15, halign: 'right' }, 4: { cellWidth: 25, halign: 'right' }, 5: { cellWidth: 26, halign: 'right', font: fS[0], fontStyle: fS[1], textColor: C.ink } },
+      columnStyles: { 0: { cellWidth: 24, font: fS[0], fontStyle: fS[1], textColor: C.ink }, 2: { cellWidth: 16 }, 3: { cellWidth: 15, halign: 'right' }, 4: { cellWidth: 25, halign: 'right' }, 5: { cellWidth: 26, halign: 'right', font: fS[0], fontStyle: fS[1], textColor: C.ink }, 6: { cellWidth: 26 } },
       didParseCell: function (h) {
-        if (h.section === 'head' && h.column.index >= 3) h.cell.styles.halign = 'right';
+        if (h.section === 'head' && h.column.index >= 3 && h.column.index <= 5) h.cell.styles.halign = 'right';
         var raw = h.cell.raw;
+        if (raw && raw._foto) h.cell.styles.minCellHeight = 21;
         if (raw && raw._kind === 'group') { h.cell.styles.font = fS[0]; h.cell.styles.fontStyle = fS[1]; h.cell.styles.textColor = C.red; h.cell.styles.fontSize = 7; h.cell.styles.cellPadding = { top: 4.2, bottom: 1.6, left: 2, right: 2 }; }
         if (raw && raw._kind === 'gtotal') { h.cell.styles.font = fS[0]; h.cell.styles.fontStyle = fS[1]; h.cell.styles.textColor = C.ink; h.cell.styles.halign = 'right'; h.cell.styles.fillColor = C.soft; }
       },
@@ -326,6 +333,12 @@
         var c = h.cell;
         if (h.section === 'head') K.hair(c.x, c.y + c.height, c.x + c.width, C.ink, 0.35);
         else if (!(c.raw && c.raw._kind)) K.hair(c.x, c.y + c.height, c.x + c.width, C.hair, 0.25);
+        var ft = h.section === 'body' && c.raw && c.raw._foto;
+        if (ft) {
+          var mw = c.width - 3, mh = 18, rr = (ft.w || 4) / (ft.h || 3), iw = mw, ih = iw / rr;
+          if (ih > mh) { ih = mh; iw = ih * rr; }
+          try { doc.addImage(ft.src, /^data:image\/png/.test(ft.src) ? 'PNG' : 'JPEG', c.x + c.width - iw - 1.5, c.y + 1.8, iw, ih, undefined, 'FAST'); } catch (e) {}
+        }
       },
       didDrawPage: function (h) { if (h.pageNumber > 1) K.header(); }
     });
