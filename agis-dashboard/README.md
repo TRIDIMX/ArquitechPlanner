@@ -1,4 +1,4 @@
-# Arquitechtura AGIS · Dashboard (iteración 4.3)
+# Arquitechtura AGIS · Dashboard (iteración 4.4)
 
 Módulos: **Home** (banda de botones flotantes), **Clientes**, **Actividades** (tablero tipo Trello) y **Reporte Visita** (formulario → PDF con firmas).
 
@@ -73,3 +73,7 @@ Sin servidor (vista previa) la app trabaja en modo local con usuario `admin` / `
 - **Servicios contratados → Sistemas**: se migran solos al abrir la app (sin duplicados). Al agregar sistema se usa la lista; el admin la edita (agregar/editar/borrar).
 - **Actividades**: responsables = usuarios del sistema (fijos) + otros sin usuario (editables). Al asignar a un usuario le llega notificación con liga a la actividad.
 - **Presupuesto**: al entrar siempre abre uno nuevo en blanco; si sales con cambios sin guardar pide Guardar / Descartar / Cancelar.
+
+## Cambios v4.4
+- **Precio final con margen inverso**: en cada partida eliges *Calcular desde costos* o *Precio final*. Con precio final (o importe total) el margen real se calcula solo a partir del costo + M.O. + indirectos. Si no capturas costo, la partida queda fuera del cálculo interno de utilidad.
+- **Imagen por partida** (opcional): elegir, arrastrar o pegar (Ctrl+V). Se reduce a 900 px. En el PDF aparece la columna REFERENCIA solo si alguna partida tiene imagen.

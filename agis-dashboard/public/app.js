@@ -2850,9 +2850,10 @@ function drawParts() {
     const sec = (p.seccion || 'GENERAL').toUpperCase();
     if (sec !== last) { html += `<div class="part-sec">${esc(sec)}</div>`; last = sec; }
     const imp = (+p.cantidad || 0) * (+p.precio || 0);
-    html += `<div class="part">
+    html += `<div class="part tq-part">
       <span class="part-code mono">${esc(p.codigo || '—')}</span>
-      <span class="part-con">${esc(p.concepto)}${p.costo !== undefined ? `<small class="part-int">${ICON.lock.replace('width="20" height="20"', 'width="11" height="11"')} Costo ${AGIS_money(p.costo)} · M.O. ${AGIS_money(p.manoObra)} · Ind. ${+p.indirectos || 0}% · Margen ${+p.margen || 0}%</small>` : ''}</span>
+      <span class="part-con">${esc(p.concepto)}${p.costo !== undefined ? `<small class="part-int">${ICON.lock.replace('width="20" height="20"', 'width="11" height="11"')} ${p.modo === 'directo' ? `Precio final${(+p.costo || +p.manoObra) ? ` · Costo ${AGIS_money((+p.costo || 0) + (+p.manoObra || 0))} · Ind. ${+p.indirectos || 0}% · margen real ${(+p.margen || 0).toFixed(2)}%` : ' · sin costo capturado'}` : `Costo ${AGIS_money(p.costo)} · M.O. ${AGIS_money(p.manoObra)} · Ind. ${+p.indirectos || 0}% · Margen ${+p.margen || 0}%`}</small>` : ''}</span>
+      <span class="tq-thumb">${p.foto && p.foto.src ? `<img src="${p.foto.src}" alt="">` : ''}</span>
       <span class="part-q"><small>${esc(p.unidad || '')}</small>${AGIS_money(p.cantidad)} × ${AGIS_money(p.precio)}</span>
       <b class="part-imp">${AGIS_money(imp)}</b>
       <span class="acts"><button class="icon-btn" data-pup="${i}" title="Subir" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button><button class="icon-btn" data-pedit="${i}" title="Editar">${ICON.edit}</button><button class="icon-btn danger" data-pdel="${i}" title="Eliminar">${ICON.trash}</button></span>
@@ -2870,15 +2871,27 @@ function drawBudgetTotals() {
   const t = AGIS_budgetTotals(PB);
   $('#tSub').textContent = curFmt(t.subtotal); $('#tIva').textContent = curFmt(t.iva); $('#tTot').textContent = curFmt(t.total);
   $('#tLetras').textContent = AGIS_importeLetras(t.total, PB.moneda);
-  const costo = PB.partidas.reduce((a, p) => a + (+p.cantidad || 0) * ((+p.costo || 0) + (+p.manoObra || 0)), 0);
+  const conCosto = PB.partidas.filter(p => (+p.costo || 0) + (+p.manoObra || 0) > 0), sinCosto = PB.partidas.length - conCosto.length;
+  const costo = conCosto.reduce((a, p) => a + (+p.cantidad || 0) * ((+p.costo || 0) + (+p.manoObra || 0)), 0);
+  const ventaCC = conCosto.reduce((a, p) => a + r2((+p.cantidad || 0) * (+p.precio || 0)), 0);
   const hasInt = PB.partidas.some(p => p.costo !== undefined);
-  const util = t.subtotal - costo;
+  const util = ventaCC - costo;
   $('#tInt').innerHTML = hasInt ? `<div class="int-h">${ICON.lock.replace('width="20" height="20"', 'width="12" height="12"')} Interno · no se imprime</div>
     <div><span>Costo directo (costo + M.O.)</span><b>${curFmt(costo)}</b></div>
-    <div><span>Indirectos + utilidad</span><b>${curFmt(util)}</b></div>
-    <div><span>% sobre venta</span><b>${t.subtotal ? (util / t.subtotal * 100).toFixed(1) + '%' : '—'}</b></div>` : '';
+    <div><span>Indirectos + utilidad</span><b class="${util < 0 ? 'neg' : ''}">${curFmt(util)}</b></div>
+    <div><span>% sobre venta</span><b class="${util < 0 ? 'neg' : ''}">${ventaCC ? (util / ventaCC * 100).toFixed(1) + '%' : '—'}</b></div>
+    ${sinCosto ? `<div><span class="meta-line">${sinCosto} partida${sinCosto > 1 ? 's' : ''} con precio final sin costo (no entra${sinCosto > 1 ? 'n' : ''} en este cálculo)</span></div>` : ''}` : '';
   $('#preciosTxt').textContent = `Precios en ${PB.moneda === 'USD' ? 'Dólares USD' : 'Pesos MXN'} pagaderos al día de facturación.`;
   $$('#curSeg button').forEach(b => b.classList.toggle('on', b.dataset.cur === PB.moneda));
+}
+/* Foto de referencia de la partida: se reduce a 900 px JPEG para no inflar la base */
+async function partPhoto(file) {
+  const r = await processImage(file);
+  if (Math.max(r.w, r.h) <= 900) return { src: r.data, w: r.w, h: r.h };
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('formato')); i.src = r.data; });
+  const sc = 900 / Math.max(r.w, r.h), w = Math.round(r.w * sc), h = Math.round(r.h * sc);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(img, 0, 0, w, h);
+  return { src: cv.toDataURL('image/jpeg', 0.8), w, h };
 }
 function partForm(i) {
   const isNew = i === undefined;
@@ -2886,9 +2899,10 @@ function partForm(i) {
   const nextCode = `${code}-P-${String(PB.partidas.filter(p => (p.codigo || '').startsWith(code + '-P-')).length + 1).padStart(3, '0')}`;
   const prev = PB.partidas[PB.partidas.length - 1] || {};
   const p = isNew
-    ? { codigo: nextCode, seccion: prev.seccion || 'Visita Técnica', concepto: '', unidad: 'Lote', cantidad: 1, costo: '', manoObra: '', indirectos: prev.indirectos ?? '', margen: prev.margen ?? '' }
+    ? { codigo: nextCode, seccion: prev.seccion || 'Visita Técnica', concepto: '', unidad: 'Lote', cantidad: 1, costo: '', manoObra: '', indirectos: prev.indirectos ?? '', margen: prev.margen ?? '', foto: null, modo: prev.modo || 'costos' }
     : { ...PB.partidas[i] };
   if (!isNew && p.costo === undefined) { p.costo = p.precio; p.manoObra = 0; p.indirectos = 0; p.margen = 0; } // partidas anteriores: el precio pasa a costo
+  let foto = p.foto || null;
   const opts = (key, cur) => { const l = catList(key); const all = cur && !l.some(x => x.toLowerCase() === String(cur).toLowerCase()) ? [...l, cur] : l; return all.map(x => `<option ${String(cur).toLowerCase() === x.toLowerCase() ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
   const gear = key => isAdmin() ? `<button type="button" class="icon-btn" data-cat="${key}" title="Editar lista (admin)" style="height:42px;width:42px;border:1px solid var(--line);flex:none">${ICON.edit}</button>` : '';
   openModal({
@@ -2899,13 +2913,20 @@ function partForm(i) {
       <div class="field span2"><label>Concepto <span class="req">*</span></label><textarea class="input" name="concepto" rows="3" autofocus placeholder="Descripción del trabajo o suministro">${esc(p.concepto)}</textarea></div>
       <div class="field"><label>Unidad</label><div style="display:flex;gap:6px"><select class="input" name="unidad">${opts('unidades', p.unidad)}</select>${gear('unidades')}</div></div>
       <div class="field"><label>Cantidad <span class="req">*</span></label><input class="input" name="cantidad" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.cantidad)}"></div>
+      <div class="field span2"><label>Imagen <small class="meta-line">(opcional · columna REFERENCIA del PDF)</small></label>
+        <div class="tq-photo" id="fDrop"><div class="tq-photo-prev" id="fPrev" title="Haz clic, arrastra una imagen o pega con Ctrl+V"></div><div class="tq-photo-side"><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm">${ICON.camera}<span>Elegir imagen</span><input type="file" accept="image/*" id="fIn" hidden></label><button type="button" class="btn sm ghost" id="fDel">${ICON.x}Quitar</button></div><small class="meta-line only-desk">o arrástrala aquí · pégala con <kbd>Ctrl</kbd>+<kbd>V</kbd></small></div></div></div>
       <div class="field span2 internal-box">
         <div class="internal-h">${ICON.lock}<b>Uso interno</b><span class="meta-line">No aparece en el presupuesto impreso</span></div>
+        <div class="seg pm-seg" id="pmSeg"><button type="button" data-pm="costos">Calcular desde costos</button><button type="button" data-pm="directo">Precio final</button></div>
+        <div class="grid2 pm-direct" id="pmDirect">
+          <div class="field"><label>Precio unitario final <span class="req">*</span></label><input class="input" name="precioD" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio ? esc(p.precio) : ''}" placeholder="0.00"></div>
+          <div class="field"><label>o importe total al que quieres llegar</label><input class="input" name="importeD" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00"></div>
+        </div>
         <div class="grid4">
-          <div class="field"><label>Costo unitario <span class="req">*</span></label><input class="input" name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.costo)}" placeholder="0.00"></div>
+          <div class="field"><label>Costo unitario <span class="req" id="costoReq">*</span></label><input class="input" name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.costo)}" placeholder="0.00"></div>
           <div class="field"><label>Mano de obra (unitaria)</label><input class="input" name="manoObra" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.manoObra)}" placeholder="0.00"></div>
           <div class="field"><label>Indirectos %</label><input class="input" name="indirectos" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(p.indirectos)}" placeholder="0"></div>
-          <div class="field"><label>Margen %</label><input class="input" name="margen" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(p.margen)}" placeholder="0"></div>
+          <div class="field" id="margenF"><label>Margen %</label><input class="input" name="margen" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(p.margen)}" placeholder="0"></div>
         </div>
         <p class="formula" id="pFormula"></p>
       </div>
@@ -2916,13 +2937,53 @@ function partForm(i) {
     onMount(m, close) {
       const f = n => m.querySelector(`[name=${n}]`);
       const vals = () => ({ costo: parseFloat(f('costo').value) || 0, manoObra: parseFloat(f('manoObra').value) || 0, indirectos: parseFloat(f('indirectos').value) || 0, margen: parseFloat(f('margen').value) || 0 });
+      let modo = p.modo === 'directo' ? 'directo' : 'costos';
+      const qty = () => parseFloat(f('cantidad').value) || 0;
+      const baseOf = v => (v.costo + v.manoObra) * (1 + v.indirectos / 100);
+      /* margen exacto que lleva del costo (con indirectos) al precio final indicado */
+      const margenReal = (v, pu) => { const b = baseOf(v); return b > 0 ? Math.round((pu / b - 1) * 1e6) / 1e4 : null; };
+      const priceNow = () => modo === 'directo' ? r2(parseFloat(f('precioD').value) || 0) : calcPU(vals());
       const upd = () => {
-        const v = vals(), pu = calcPU(v), cd = v.costo + v.manoObra, conInd = r2(cd * (1 + v.indirectos / 100));
+        const v = vals(), pu = priceNow(), cd = v.costo + v.manoObra, conInd = r2(baseOf(v));
         m.querySelector('#puPrev').textContent = curFmt(pu);
-        m.querySelector('#impPrev').textContent = curFmt((parseFloat(f('cantidad').value) || 0) * pu);
-        m.querySelector('#pFormula').innerHTML = `(${AGIS_money(v.costo)} + ${AGIS_money(v.manoObra)}) = <b>${AGIS_money(cd)}</b> · +${v.indirectos}% indirectos = <b>${AGIS_money(conInd)}</b> · +${v.margen}% margen = <b>${AGIS_money(pu)}</b>`;
+        m.querySelector('#impPrev').textContent = curFmt(qty() * pu);
+        if (modo === 'directo') {
+          const mr = margenReal(v, pu);
+          m.querySelector('#pFormula').innerHTML = mr === null ? 'Captura el costo (opcional) para ver el margen real de este precio.' : `Costo con indirectos <b>${AGIS_money(conInd)}</b> → precio <b>${AGIS_money(pu)}</b> = margen real <b class="${mr < 0 ? 'neg' : ''}">${mr.toFixed(2)}%</b> · utilidad <b>${AGIS_money(r2(pu - conInd))}</b> por unidad · <b>${AGIS_money(r2((pu - conInd) * qty()))}</b> en total`;
+        } else m.querySelector('#pFormula').innerHTML = `(${AGIS_money(v.costo)} + ${AGIS_money(v.manoObra)}) = <b>${AGIS_money(cd)}</b> · +${v.indirectos}% indirectos = <b>${AGIS_money(conInd)}</b> · +${v.margen}% margen = <b>${AGIS_money(pu)}</b>`;
       };
-      ['cantidad', 'costo', 'manoObra', 'indirectos', 'margen'].forEach(n => f(n).addEventListener('input', upd)); upd();
+      const setModo = k => {
+        if (k === 'directo' && modo === 'costos' && !f('precioD').value) { const pu = calcPU(vals()); if (pu) f('precioD').value = pu.toFixed(2); }
+        if (k === 'costos' && modo === 'directo') { const mr = margenReal(vals(), priceNow()); if (mr !== null) f('margen').value = mr; }
+        modo = k;
+        $$('#pmSeg button', m).forEach(b => b.classList.toggle('on', b.dataset.pm === modo));
+        m.querySelector('#pmDirect').hidden = modo !== 'directo';
+        m.querySelector('#margenF').style.display = modo === 'directo' ? 'none' : '';
+        m.querySelector('#costoReq').hidden = modo === 'directo';
+        f('importeD').value = modo === 'directo' && f('precioD').value ? r2((parseFloat(f('precioD').value) || 0) * qty()).toFixed(2) : '';
+        upd();
+      };
+      m.querySelector('#pmSeg').onclick = e => { const b = e.target.closest('[data-pm]'); if (b) setModo(b.dataset.pm); };
+      f('precioD').addEventListener('input', () => { f('importeD').value = f('precioD').value ? r2((parseFloat(f('precioD').value) || 0) * qty()).toFixed(2) : ''; upd(); });
+      f('importeD').addEventListener('input', () => { const t = parseFloat(f('importeD').value) || 0, q = qty(); f('precioD').value = t && q ? (Math.round(t / q * 100) / 100).toFixed(2) : ''; upd(); });
+      f('cantidad').addEventListener('input', () => { if (modo === 'directo' && f('importeD').value && document.activeElement !== f('precioD')) { const t = parseFloat(f('importeD').value) || 0, q = qty(); if (q) f('precioD').value = (Math.round(t / q * 100) / 100).toFixed(2); } });
+      const drawFoto = () => { m.querySelector('#fPrev').innerHTML = foto && foto.src ? `<img src="${foto.src}" alt="">` : `<span>${ICON.camera}</span>`; m.querySelector('#fDel').hidden = !foto; };
+      drawFoto();
+      const setFile = async file => {
+        if (!file || !/^image\//.test(file.type)) return toast('Usa un archivo de imagen (JPG, PNG, WEBP)', true);
+        try { foto = await partPhoto(file); drawFoto(); } catch (_) { toast('No se pudo leer la imagen', true); }
+      };
+      m.querySelector('#fIn').addEventListener('change', async e => { await setFile(e.target.files[0]); e.target.value = ''; });
+      m.querySelector('#fDel').onclick = () => { foto = null; drawFoto(); };
+      const drop = m.querySelector('#fDrop');
+      m.querySelector('#fPrev').onclick = () => m.querySelector('#fIn').click();
+      drop.addEventListener('dragover', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
+      drop.addEventListener('dragleave', e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); });
+      drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); setFile([...e.dataTransfer.files].find(x => /^image\//.test(x.type)) || e.dataTransfer.files[0]); });
+      const paste = e => { const it = [...((e.clipboardData || {}).items || [])].find(x => x.kind === 'file' && /^image\//.test(x.type)); if (it) { e.preventDefault(); setFile(it.getAsFile()); } };
+      document.addEventListener('paste', paste);
+      const obs = new MutationObserver(() => { if (!document.body.contains(m)) { document.removeEventListener('paste', paste); obs.disconnect(); } }); obs.observe(document.body, { childList: true, subtree: true });
+      ['cantidad', 'costo', 'manoObra', 'indirectos', 'margen'].forEach(n => f(n).addEventListener('input', upd)); setModo(modo);
       m.addEventListener('click', e => {
         const g = e.target.closest('[data-cat]'); if (!g) return;
         const key = g.dataset.cat, sel = f(key === 'secciones' ? 'seccion' : 'unidad'), cur = sel.value;
@@ -2933,10 +2994,13 @@ function partForm(i) {
         let bad = null;
         if (!con) bad = bad || f('concepto');
         if (!(q > 0)) bad = bad || f('cantidad');
-        if (f('costo').value === '' || v.costo < 0) bad = bad || f('costo');
+        if (modo === 'costos' && f('costo').value === '') bad = bad || f('costo');
+        if (modo === 'directo' && !(priceNow() > 0)) bad = bad || f('precioD');
+        if (v.costo < 0) bad = bad || f('costo');
         if (v.manoObra < 0) bad = bad || f('manoObra');
         if (bad) { bad.classList.add('invalid'); bad.focus(); return; }
-        const rec = { codigo: f('codigo').value.trim(), seccion: f('seccion').value, concepto: con, unidad: f('unidad').value, cantidad: q, ...v, precio: calcPU(v) };
+        if (modo === 'directo') { const mr = margenReal(v, priceNow()); v.margen = mr === null ? 0 : mr; }
+        const rec = { codigo: f('codigo').value.trim(), seccion: f('seccion').value, concepto: con, unidad: f('unidad').value, cantidad: q, foto, ...v, modo, precio: priceNow() };
         if (isNew) PB.partidas.push({ id: uid(), ...rec }); else PB.partidas[i] = { ...PB.partidas[i], ...rec };
         drawParts(); saveBudgetDraft(); close();
       };
